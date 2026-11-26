@@ -1,0 +1,4 @@
+---
+trivy_archive_url: https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+trivy_archive_sha256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+trivy_block_severities: [HIGH, CRITICAL]

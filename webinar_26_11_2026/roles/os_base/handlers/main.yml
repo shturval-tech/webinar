@@ -1,0 +1,9 @@
+---
+- name: Restart chrony
+  ansible.builtin.systemd_service:
+    name: "{{ os_time_service }}"
+    state: restarted
+- name: Restart journald
+  ansible.builtin.systemd_service:
+    name: systemd-journald
+    state: restarted

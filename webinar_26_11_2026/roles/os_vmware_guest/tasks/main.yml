@@ -1,0 +1,18 @@
+---
+- name: Require VMware as the guest environment
+  ansible.builtin.assert:
+    that: ansible_facts['virtualization_type'] | lower == 'vmware'
+    fail_msg: Enable os_prepare_vmware_guest only on the VMware image build VM.
+
+- name: Install VMware guest tools and cloud-init
+  ansible.builtin.package:
+    name:
+      - open-vm-tools
+      - cloud-init
+    state: present
+
+- name: Enable the VMware guest tools service
+  ansible.builtin.systemd_service:
+    name: vmtoolsd
+    enabled: true
+    state: started

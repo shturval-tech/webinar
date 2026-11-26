@@ -1,0 +1,7 @@
+---
+os_base_packages: [chrony, ca-certificates, curl, tar, iproute2, iptables, gnupg, auditd, openssh-server, python3]
+os_time_service: chrony
+os_time_config: /etc/chrony/chrony.conf
+os_ssh_service: ssh
+os_audit_service: auditd
+os_trivy_family: "{{ ansible_facts['distribution'] | lower }}"

@@ -1,0 +1,43 @@
+---
+- name: Detect cgroup filesystem
+  ansible.builtin.command: stat -fc %T /sys/fs/cgroup
+  register: cgroup_mode
+  changed_when: false
+  check_mode: false
+- name: Require cgroup v2 for this profile
+  ansible.builtin.assert:
+    that: cgroup_mode.stdout == 'cgroup2fs'
+    fail_msg: Configure cgroup v2 and reboot before using this profile.
+- name: Read active swap
+  ansible.builtin.command: swapon --noheadings --show
+  register: active_swap
+  changed_when: false
+  check_mode: false
+- name: Disable active swap for this Kubernetes profile
+  ansible.builtin.command: swapoff -a
+  when: active_swap.stdout | trim | length > 0
+  changed_when: true
+- name: Disable swap entries in fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^(?!#)(\S+\s+\S+\s+swap\s+.*)$'
+    replace: '# os-image disabled swap: \1'
+- name: Load required kernel modules
+  ansible.builtin.command:
+    argv: [modprobe, "{{ item }}"]
+  loop: "{{ ['overlay'] + (['br_netfilter'] if k8s_bridge_filter | bool else []) }}"
+  changed_when: false
+- name: Persist module loading
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/60-os-image.conf
+    content: "{{ (['overlay'] + (['br_netfilter'] if k8s_bridge_filter | bool else [])) | join('\n') }}\n"
+    mode: '0644'
+- name: Persist Kubernetes kernel settings
+  ansible.builtin.template:
+    src: sysctl.conf.j2
+    dest: /etc/sysctl.d/60-os-image.conf
+    mode: '0644'
+  register: k8s_sysctl_file
+- name: Apply kernel settings
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/60-os-image.conf
+  changed_when: k8s_sysctl_file.changed

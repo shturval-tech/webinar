@@ -1,0 +1,77 @@
+---
+- name: Require non-root administration through a configured key
+  ansible.builtin.assert:
+    that:
+      - ansible_user is defined
+      - ansible_user != 'root'
+      - ansible_ssh_private_key_file | default('') | length > 0
+    fail_msg: Use a non-root SSH user, a tested private key and sudo before applying SSH restrictions.
+- name: Find the administrative user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ansible_user }}"
+- name: Verify an authorized public key exists
+  ansible.builtin.stat:
+    path: "{{ ansible_facts['getent_passwd'][ansible_user][4] }}/.ssh/authorized_keys"
+  register: admin_keys
+- name: Require installed key authentication
+  ansible.builtin.assert:
+    that:
+      - admin_keys.stat.exists
+      - admin_keys.stat.size | default(0) > 0
+- name: Create SSH drop-in directory
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    mode: '0755'
+- name: Place SSH policy before vendor defaults
+  ansible.builtin.template:
+    src: sshd.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-os-image.conf
+    mode: '0600'
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload sshd
+- name: Ensure drop-ins are read before other settings
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    line: Include /etc/ssh/sshd_config.d/*.conf
+    insertbefore: BOF
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload sshd
+- name: Validate complete SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+- name: Enable audit service
+  ansible.builtin.systemd_service:
+    name: "{{ os_audit_service }}"
+    enabled: true
+    state: started
+- name: Require an explicit SELinux policy
+  ansible.builtin.assert:
+    that:
+      - security_selinux_state in ['enforcing', 'permissive']
+      - security_selinux_state == 'enforcing' or security_exception_reason | length > 10
+  when: ansible_facts['os_family'] == 'RedHat'
+- name: Read current SELinux mode
+  ansible.builtin.command: getenforce
+  changed_when: false
+  register: selinux_current
+  when: ansible_facts['os_family'] == 'RedHat'
+- name: Reject a kernel booted without SELinux
+  ansible.builtin.assert:
+    that: selinux_current.stdout != 'Disabled'
+    fail_msg: Enable SELinux using the OS procedure and reboot before applying this profile.
+  when: ansible_facts['os_family'] == 'RedHat'
+- name: Persist selected SELinux mode
+  ansible.builtin.lineinfile:
+    path: /etc/selinux/config
+    regexp: '^SELINUX='
+    line: "SELINUX={{ security_selinux_state }}"
+  when: ansible_facts['os_family'] == 'RedHat'
+- name: Apply selected SELinux mode
+  ansible.builtin.command:
+    argv: [setenforce, "{{ '1' if security_selinux_state == 'enforcing' else '0' }}"]
+  changed_when: true
+  when: ansible_facts['os_family'] == 'RedHat' and selinux_current.stdout | lower != security_selinux_state
+- name: Apply SSH changes
+  ansible.builtin.meta: flush_handlers

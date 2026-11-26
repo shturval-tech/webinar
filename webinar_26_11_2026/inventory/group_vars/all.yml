@@ -1,0 +1,28 @@
+# Edit before use. The addresses in hosts.yml and domains below are examples.
+os_ntp_servers: [ntp.internal.example]
+os_ntp_pools: []
+os_update_packages: true
+os_allow_reboot: true
+os_additional_packages: []
+os_report_dir: /var/tmp/os-image-audit
+os_artifact_dir: "{{ playbook_dir }}/artifacts"
+
+# cgroup v2 is required by this example profile. Swap is disabled.
+k8s_bridge_filter: false  # Enable only if required by the selected CNI.
+security_selinux_state: enforcing
+security_exception_reason: ''  # Required if switching RPM systems to permissive.
+
+# Provide an approved Trivy .tar.gz for Linux, together with its SHA256.
+# An existing executable at trivy_binary may be used instead.
+trivy_binary: /opt/os-image-tools/trivy
+trivy_archive_url: ''
+trivy_archive_sha256: ''
+trivy_cache_dir: /var/cache/os-image-trivy
+trivy_db_repository: ghcr.io/aquasecurity/trivy-db:2
+trivy_max_db_age_hours: 48
+trivy_block_severities: [HIGH, CRITICAL]
+
+# For sealing a cloud-init image only. Supply the exact build public key.
+os_seal_confirm: false
+os_cloud_init_first_boot_confirmed: false
+os_build_ssh_public_key: ''

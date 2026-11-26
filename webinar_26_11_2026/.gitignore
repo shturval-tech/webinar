@@ -1,0 +1,5 @@
+artifacts/
+.venv/
+inventory/local.yml
+*.retry
+inventory/known_hosts

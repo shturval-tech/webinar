@@ -1,0 +1,63 @@
+---
+- name: Set a unique hostname when supplied by inventory
+  ansible.builtin.hostname:
+    name: "{{ os_host_name }}"
+  when: os_host_name | default('') | length > 0
+
+- name: Refresh Debian package metadata
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts['os_family'] == 'Debian'
+- name: Update RPM packages from configured trusted repositories
+  ansible.builtin.dnf:
+    name: '*'
+    state: latest
+    update_cache: true
+  when: ansible_facts['os_family'] == 'RedHat' and os_update_packages | bool
+  register: rpm_updates
+- name: Update Debian packages
+  ansible.builtin.apt:
+    upgrade: dist
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian' and os_update_packages | bool
+  register: deb_updates
+- name: Install required OS packages
+  ansible.builtin.package:
+    name: "{{ os_base_packages + os_additional_packages }}"
+    state: present
+- name: Check reboot permission after package updates
+  ansible.builtin.assert:
+    that: os_allow_reboot | bool
+    fail_msg: Packages changed. Reboot the build machine before continuing.
+  when: rpm_updates.changed | default(false) or deb_updates.changed | default(false)
+- name: Reboot the fresh machine after updates
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when: rpm_updates.changed | default(false) or deb_updates.changed | default(false)
+- name: Configure NTP servers
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: "{{ os_time_config }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart chrony
+- name: Enable time synchronization
+  ansible.builtin.systemd_service:
+    name: "{{ os_time_service }}"
+    enabled: true
+    state: started
+- name: Create journald configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: '0755'
+- name: Persist system journals
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/20-os-image.conf
+    content: "[Journal]\nStorage=persistent\nSystemMaxUse=512M\n"
+    mode: '0644'
+  notify: Restart journald
+- name: Apply service changes
+  ansible.builtin.meta: flush_handlers

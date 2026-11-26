@@ -1,0 +1,9 @@
+# Managed baseline. Organizational Match blocks must be audited separately.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PubkeyAuthentication yes
+X11Forwarding no
+MaxAuthTries {{ security_ssh_max_auth_tries | default(4) }}
+LoginGraceTime {{ security_ssh_login_grace_time | default(30) }}

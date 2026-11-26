@@ -1,0 +1,7 @@
+---
+os_base_packages: [chrony, ca-certificates, curl, tar, iproute, iptables, gnupg2, audit, openssh-server, python3]
+os_time_service: chronyd
+os_time_config: /etc/chrony.conf
+os_ssh_service: sshd
+os_audit_service: auditd
+os_trivy_family: "{{ {'RedHat': 'redhat', 'Rocky': 'rocky', 'AlmaLinux': 'alma'}[ansible_facts['distribution']] }}"

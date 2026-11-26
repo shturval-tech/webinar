@@ -1,0 +1,11 @@
+---
+- name: Verify two fresh clones before Kubernetes bootstrap
+  hosts: image_test
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - os_profile
+    - os_audit
+    - os_cve
+    - os_clone_identity

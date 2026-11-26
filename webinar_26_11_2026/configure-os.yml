@@ -1,0 +1,27 @@
+---
+- name: Configure the installed OS and Kubernetes host prerequisites
+  hosts: image_build
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - role: os_preflight
+      tags: [preflight]
+    - os_profile
+    - os_base
+    - k8s_prereqs
+    - role: os_vmware_guest
+      when: os_prepare_vmware_guest | default(false) | bool
+
+- name: Prune the retired kernel on rocky-pass
+  hosts: image_build:&rocky-pass
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  tags: [kernel-prune]
+  roles:
+    - os_profile
+    - role: os_kernel_prune
+      vars:
+        os_kernel_prune_confirm: true
+        os_retired_kernel_release: "{{ os_auto_prune_kernel_release | default('') }}"

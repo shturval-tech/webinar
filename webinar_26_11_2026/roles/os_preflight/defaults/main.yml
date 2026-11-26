@@ -1,0 +1,10 @@
+---
+os_preflight_expected_ipv4: ''
+os_preflight_dns_hosts: []
+os_rocky_required_repo_ids:
+  - baseos
+  - appstream
+os_rocky_repos_restore: false
+os_rocky_recovery_version: ''
+os_rocky_recovery_arch: ''
+os_rocky_recovery_url: ''

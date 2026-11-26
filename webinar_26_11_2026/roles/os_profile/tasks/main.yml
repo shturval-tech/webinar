@@ -1,0 +1,24 @@
+---
+- name: Select an explicitly supported example OS
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['system'] == 'Linux'
+      - ansible_facts['service_mgr'] == 'systemd'
+      - >-
+        (ansible_facts['distribution'] in ['RedHat', 'Rocky', 'AlmaLinux'] and
+         ansible_facts['distribution_major_version'] == '9') or
+        (ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] == '12') or
+        (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_version'] == '24.04')
+      - (os_ntp_servers | length + os_ntp_pools | default([]) | length) > 0
+    fail_msg: Use a supported Linux profile and configure at least one NTP server or pool.
+- name: Load OS-family parameters
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/vars/{{ ansible_facts['os_family'] }}.yml"
+- name: Reject an existing Kubernetes node
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: existing_kubelet
+- name: Require a fresh build or test machine
+  ansible.builtin.assert:
+    that: not existing_kubelet.stat.exists
+    fail_msg: This recipe prepares fresh operating systems. Do not run it on an existing cluster node.

@@ -1,0 +1,19 @@
+---
+- name: Audit and seal a cloud-init build VM
+  hosts: image_build
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Require explicit image sealing parameters
+      ansible.builtin.assert:
+        that:
+          - os_seal_confirm | bool
+          - os_cloud_init_first_boot_confirmed | bool
+          - os_build_ssh_public_key | length > 30
+        fail_msg: Set sealing flags and the build public key only for a disposable build VM.
+  roles:
+    - os_profile
+    - os_audit
+    - os_cve
+    - os_seal

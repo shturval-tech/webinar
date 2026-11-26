@@ -1,0 +1,10 @@
+---
+- name: Apply and verify the operating system security baseline
+  hosts: image_build
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - os_profile
+    - os_hardening
+    - os_audit

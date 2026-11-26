@@ -1,0 +1,28 @@
+---
+- name: Require ephemeral bootstrap parameters
+  ansible.builtin.assert:
+    that:
+      - k8s_api_endpoint | default('') | length > 3
+      - k8s_join_token | default('') | length > 0
+      - k8s_ca_hash | default('') is match('^sha256:[0-9a-fA-F]{64}$')
+  no_log: true
+- name: Check installed bootstrap tools
+  ansible.builtin.command: kubeadm version -o short
+  changed_when: false
+- name: Check if the worker has already joined
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: joined_worker
+- name: Join the test worker
+  ansible.builtin.command:
+    argv:
+      - kubeadm
+      - join
+      - "{{ k8s_api_endpoint }}"
+      - --token
+      - "{{ k8s_join_token }}"
+      - --discovery-token-ca-cert-hash
+      - "{{ k8s_ca_hash }}"
+  when: not joined_worker.stat.exists
+  changed_when: true
+  no_log: true

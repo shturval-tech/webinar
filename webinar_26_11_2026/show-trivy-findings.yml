@@ -1,0 +1,64 @@
+---
+- name: Show findings from saved Trivy operating system reports
+  hosts: image_build
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    trivy_view_path: "{{ os_artifact_dir }}/{{ inventory_hostname }}/cve.json"
+  tasks:
+    - name: Require a saved CVE report on the controller
+      ansible.builtin.assert:
+        that: trivy_view_path is file
+        fail_msg: "No report at {{ trivy_view_path }}. Run audit.yml for {{ inventory_hostname }} first."
+        quiet: true
+
+    - name: Load matching findings from the saved scan
+      vars:
+        trivy_view_report: "{{ lookup('ansible.builtin.file', trivy_view_path) | from_json }}"
+        trivy_view_os_results: >-
+          {{ trivy_view_report.Results | default([], true)
+             | selectattr('Class', 'defined') | selectattr('Class', 'equalto', 'os-pkgs') | list }}
+      ansible.builtin.set_fact:
+        trivy_view_scanned_at: "{{ trivy_view_report.CreatedAt | default('unknown') }}"
+        trivy_view_has_os_results: "{{ trivy_view_os_results | length > 0 }}"
+        trivy_view_findings: >-
+          {{ trivy_view_os_results | selectattr('Vulnerabilities', 'defined')
+             | rejectattr('Vulnerabilities', 'none') | map(attribute='Vulnerabilities') | flatten
+             | selectattr('Severity', 'in', trivy_block_severities) | list }}
+      no_log: true
+
+    - name: Require an operating system result in the scan
+      ansible.builtin.assert:
+        that: trivy_view_has_os_results
+        fail_msg: "The report at {{ trivy_view_path }} has no OS package scan results."
+        quiet: true
+
+    - name: Show the scan date and finding counts
+      ansible.builtin.debug:
+        msg:
+          report: "{{ trivy_view_path }}"
+          scanned_at: "{{ trivy_view_scanned_at }}"
+          severity_filter: "{{ trivy_block_severities }}"
+          matching_records: "{{ trivy_view_findings | length }}"
+          unique_cves: "{{ trivy_view_findings | map(attribute='VulnerabilityID') | unique | length }}"
+
+    - name: Show vulnerable packages and an example CVE for each
+      vars:
+        trivy_package_findings: "{{ trivy_package_group[1] }}"
+        trivy_example: "{{ trivy_package_findings | first }}"
+      ansible.builtin.debug:
+        msg:
+          package: "{{ trivy_package_group[0] }}"
+          installed_versions: "{{ trivy_package_findings | map(attribute='InstalledVersion') | unique | list }}"
+          severities: "{{ trivy_package_findings | map(attribute='Severity') | unique | list }}"
+          matching_records: "{{ trivy_package_findings | length }}"
+          example_cve:
+            id: "{{ trivy_example.VulnerabilityID }}"
+            severity: "{{ trivy_example.Severity }}"
+            installed_version: "{{ trivy_example.InstalledVersion }}"
+            fixed_version: "{{ trivy_example.FixedVersion | default('not reported', true) }}"
+      loop: "{{ trivy_view_findings | groupby('PkgName') | map('list') | list }}"
+      loop_control:
+        loop_var: trivy_package_group
+        label: "{{ trivy_package_group[0] }}"

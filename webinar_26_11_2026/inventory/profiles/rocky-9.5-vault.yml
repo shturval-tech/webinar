@@ -1,0 +1,7 @@
+---
+os_rocky_repos_restore: true
+os_rocky_recovery_version: '9.5'
+os_rocky_recovery_arch: x86_64
+os_rocky_recovery_url: https://dl.rockylinux.org/vault/rocky/9.5/BaseOS/x86_64/os/
+os_preflight_dns_hosts:
+  - dl.rockylinux.org

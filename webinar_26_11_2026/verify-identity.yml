@@ -1,0 +1,8 @@
+---
+- name: Compare identity on the two demonstration machines
+  hosts: image_build
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - os_clone_identity

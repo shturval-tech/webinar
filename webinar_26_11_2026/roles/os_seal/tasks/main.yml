@@ -1,0 +1,56 @@
+---
+- name: Confirm this is a deliberately selected cloud-init image
+  ansible.builtin.assert:
+    that:
+      - os_seal_confirm | bool
+      - os_cloud_init_first_boot_confirmed | bool
+      - os_build_ssh_public_key.split() | length >= 2
+      - os_build_ssh_public_key.split()[0] is match('^(ssh-|ecdsa-)')
+      - os_report_dir == '/var/tmp/os-image-audit'
+- name: Require successful cloud-init initialization
+  ansible.builtin.command: cloud-init status
+  environment:
+    LC_ALL: C
+  register: cloud_init_status
+  failed_when: >-
+    cloud_init_status.rc != 0 or 'status: done' not in cloud_init_status.stdout_lines
+  changed_when: false
+- name: Read cloud-init configuration
+  ansible.builtin.slurp:
+    src: /etc/cloud/cloud.cfg
+  register: cloud_cfg
+- name: Require the cloud-init SSH module for new host keys
+  ansible.builtin.assert:
+    that: "'ssh' in ((cloud_cfg.content | b64decode | from_yaml).cloud_init_modules | default([]))"
+- name: Install the single-session seal helper
+  ansible.builtin.copy:
+    src: seal_image.py
+    dest: /run/os-image-seal.py
+    mode: '0700'
+
+- name: Check build credentials and cleanup prerequisites before making changes
+  ansible.builtin.command:
+    argv:
+      - python3
+      - /run/os-image-seal.py
+      - --preflight
+      - "{{ ansible_user }}"
+      - "{{ os_build_ssh_public_key.split()[0] }}"
+      - "{{ os_build_ssh_public_key.split()[1] }}"
+  changed_when: false
+
+- name: Configure host-key regeneration on first boot
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud.cfg.d/90-os-image-keys.cfg
+    content: "ssh_deletekeys: true\nssh_genkeytypes: [rsa, ecdsa, ed25519]\n"
+    mode: '0644'
+
+- name: Clean, revoke build credentials and schedule shutdown within one SSH command
+  ansible.builtin.command:
+    argv:
+      - python3
+      - /run/os-image-seal.py
+      - "{{ ansible_user }}"
+      - "{{ os_build_ssh_public_key.split()[0] }}"
+      - "{{ os_build_ssh_public_key.split()[1] }}"
+  changed_when: true

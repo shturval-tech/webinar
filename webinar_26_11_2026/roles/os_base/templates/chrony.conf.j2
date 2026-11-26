@@ -1,0 +1,10 @@
+# Managed by Ansible. Organization-approved NTP sources.
+{% for server in os_ntp_servers %}
+server {{ server }} iburst
+{% endfor %}
+{% for pool in os_ntp_pools | default([]) %}
+pool {{ pool }} iburst
+{% endfor %}
+driftfile /var/lib/chrony/drift
+makestep 1.0 3
+rtcsync

@@ -1,0 +1,66 @@
+---
+- name: Read effective SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: audited_sshd
+  changed_when: false
+- name: Check SSH baseline
+  ansible.builtin.assert:
+    that:
+      - "'permitrootlogin no' in audited_sshd.stdout_lines"
+      - "'passwordauthentication no' in audited_sshd.stdout_lines"
+      - "'kbdinteractiveauthentication no' in audited_sshd.stdout_lines"
+      - "'pubkeyauthentication yes' in audited_sshd.stdout_lines"
+      - "'x11forwarding no' in audited_sshd.stdout_lines"
+      - "('maxauthtries ' ~ (security_ssh_max_auth_tries | default(4))) in audited_sshd.stdout_lines"
+      - "('logingracetime ' ~ (security_ssh_login_grace_time | default(30))) in audited_sshd.stdout_lines"
+- name: Read active swap
+  ansible.builtin.command: swapon --noheadings --show
+  register: audited_swap
+  changed_when: false
+- name: Read IPv4 forwarding
+  ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+  register: audited_forwarding
+  changed_when: false
+- name: Read cgroup mode after boot
+  ansible.builtin.command: stat -fc %T /sys/fs/cgroup
+  register: audited_cgroup
+  changed_when: false
+- name: Check kernel prerequisites
+  ansible.builtin.assert:
+    that:
+      - audited_swap.stdout | trim | length == 0
+      - audited_forwarding.stdout | trim == '1'
+      - audited_cgroup.stdout == 'cgroup2fs'
+- name: Require synchronized time, allowing up to two minutes
+  ansible.builtin.command: chronyc waitsync 24 0.1 0 5
+  changed_when: false
+- name: Check audit service
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ os_audit_service }}"]
+  changed_when: false
+- name: Read SELinux mode
+  ansible.builtin.command: getenforce
+  changed_when: false
+  register: audited_selinux
+  when: ansible_facts['os_family'] == 'RedHat'
+- name: Check SELinux against the selected policy
+  ansible.builtin.assert:
+    that: audited_selinux.stdout | lower == security_selinux_state
+  when: ansible_facts['os_family'] == 'RedHat'
+- name: Create report directory
+  ansible.builtin.file:
+    path: "{{ os_report_dir }}"
+    state: directory
+    mode: '0700'
+- name: Save successful baseline audit
+  ansible.builtin.copy:
+    dest: "{{ os_report_dir }}/configuration.json"
+    mode: '0600'
+    content: "{{ {'host': inventory_hostname, 'os': ansible_facts['distribution'], 'release': ansible_facts['distribution_version'], 'time_utc': ansible_facts['date_time']['iso8601'], 'baseline': 'ssh-ntp-swap-forwarding-auditd', 'selinux': security_selinux_state if ansible_facts['os_family'] == 'RedHat' else 'not-assessed', 'result': 'passed'} | to_nice_json }}\n"
+  changed_when: false
+- name: Fetch baseline audit
+  ansible.builtin.fetch:
+    src: "{{ os_report_dir }}/configuration.json"
+    dest: "{{ os_artifact_dir }}/{{ inventory_hostname }}/configuration.json"
+    flat: true
+  changed_when: false

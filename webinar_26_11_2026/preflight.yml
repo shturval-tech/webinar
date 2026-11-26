@@ -1,0 +1,8 @@
+---
+- name: Check the installed operating system and repository prerequisites
+  hosts: image_build
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - os_preflight

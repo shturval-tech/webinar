@@ -1,0 +1,6 @@
+---
+- name: Configure the operating system
+  ansible.builtin.import_playbook: configure-os.yml
+
+- name: Apply and verify the security baseline
+  ansible.builtin.import_playbook: apply-security.yml

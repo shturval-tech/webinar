@@ -1,0 +1,10 @@
+---
+- name: Audit configuration and operating system CVEs
+  hosts: image_build
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - os_profile
+    - os_audit
+    - os_cve

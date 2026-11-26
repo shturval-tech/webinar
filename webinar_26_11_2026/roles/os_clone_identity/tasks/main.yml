@@ -1,0 +1,33 @@
+---
+- name: Read machine identity without exposing it in play output
+  ansible.builtin.command: cat /etc/machine-id
+  register: clone_machine_id
+  changed_when: false
+  no_log: true
+
+- name: Verify that the machine ID has the expected format
+  ansible.builtin.assert:
+    that: clone_machine_id.stdout is match('^[0-9a-f]{32}$')
+    fail_msg: "Invalid machine-id on {{ inventory_hostname }}."
+
+- name: Read the SSH host public key fingerprint
+  ansible.builtin.command: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+  register: clone_host_key
+  changed_when: false
+
+- name: Verify fresh identity across at least two machines
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length >= 2
+      - >-
+        ansible_play_hosts_all | map('extract', hostvars, ['ansible_facts', 'hostname']) |
+        unique | list | length == ansible_play_hosts_all | length
+      - >-
+        ansible_play_hosts_all | map('extract', hostvars, ['clone_machine_id', 'stdout']) |
+        unique | list | length == ansible_play_hosts_all | length
+      - >-
+        ansible_play_hosts_all | map('extract', hostvars, ['clone_host_key', 'stdout']) |
+        map('split') | map(attribute=1) | unique | list | length == ansible_play_hosts_all | length
+    success_msg: The machines have distinct hostnames, machine IDs and SSH host keys.
+    fail_msg: Verify at least two independent machines with distinct hostnames, machine IDs and SSH host keys.
+  run_once: true

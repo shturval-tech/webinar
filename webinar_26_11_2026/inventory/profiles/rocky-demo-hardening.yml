@@ -1,0 +1,5 @@
+---
+security_selinux_state: enforcing
+security_exception_reason: ''
+security_ssh_max_auth_tries: 4
+security_ssh_login_grace_time: 30

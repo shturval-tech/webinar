@@ -1,0 +1,141 @@
+---
+- name: Locate approved Trivy binary
+  ansible.builtin.stat:
+    path: "{{ trivy_binary }}"
+  register: trivy_installed
+- name: Require an approved scanner artifact when binary is absent
+  ansible.builtin.assert:
+    that:
+      - trivy_archive_url is match('^https://')
+      - trivy_archive_sha256 is match('^[0-9a-fA-F]{64}$')
+    fail_msg: Supply a verified Trivy Linux tar.gz URL and SHA256, or install it at trivy_binary.
+  when: not trivy_installed.stat.exists
+- name: Create scanner directory
+  ansible.builtin.file:
+    path: "{{ trivy_binary | dirname }}"
+    state: directory
+    mode: '0755'
+- name: Install scanner from a checksum-verified archive
+  when: not trivy_installed.stat.exists
+  block:
+    - name: Download pinned scanner archive
+      ansible.builtin.get_url:
+        url: "{{ trivy_archive_url }}"
+        dest: /var/tmp/os-image-trivy.tar.gz
+        checksum: "sha256:{{ trivy_archive_sha256 }}"
+        mode: '0600'
+    - name: Extract only the scanner executable
+      ansible.builtin.unarchive:
+        src: /var/tmp/os-image-trivy.tar.gz
+        dest: "{{ trivy_binary | dirname }}"
+        remote_src: true
+        include: [trivy]
+        mode: '0755'
+    - name: Remove scanner archive
+      ansible.builtin.file:
+        path: /var/tmp/os-image-trivy.tar.gz
+        state: absent
+- name: Create restricted report and cache directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0700'
+  loop: ["{{ os_report_dir }}", "{{ trivy_cache_dir }}"]
+- name: Create an explicit empty ignore list
+  ansible.builtin.copy:
+    dest: "{{ os_report_dir }}/trivyignore"
+    content: ''
+    mode: '0600'
+- name: Write explicit scanner configuration
+  ansible.builtin.copy:
+    dest: "{{ os_report_dir }}/trivy.yaml"
+    content: '{}
+'
+    mode: '0600'
+- name: Capture scanner version
+  ansible.builtin.command:
+    argv: ["{{ trivy_binary }}", --version]
+  register: trivy_version_output
+  changed_when: false
+- name: Scan OS packages and save the full report
+  ansible.builtin.command:
+    argv:
+      - "{{ trivy_binary }}"
+      - rootfs
+      - --config
+      - "{{ os_report_dir }}/trivy.yaml"
+      - --cache-dir
+      - "{{ trivy_cache_dir }}"
+      - --db-repository
+      - "{{ trivy_db_repository }}"
+      - --scanners
+      - vuln
+      - --pkg-types
+      - os
+      - --list-all-pkgs
+      - --ignore-unfixed=false
+      - --ignorefile
+      - "{{ os_report_dir }}/trivyignore"
+      - --severity
+      - UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+      - --skip-dirs
+      - "/proc,/sys,/dev,/run,{{ os_report_dir }},{{ trivy_cache_dir }}"
+      - --format
+      - json
+      - --output
+      - "{{ os_report_dir }}/cve.json"
+      - --exit-code
+      - '0'
+      - /
+  changed_when: false
+- name: Save scanner provenance
+  ansible.builtin.copy:
+    dest: "{{ os_report_dir }}/scanner.txt"
+    content: "{{ trivy_version_output.stdout }}\nDB source: {{ trivy_db_repository }}\n"
+    mode: '0600'
+- name: Fetch scan evidence before evaluating its policy
+  ansible.builtin.fetch:
+    src: "{{ item.src }}"
+    dest: "{{ os_artifact_dir }}/{{ inventory_hostname }}/{{ item.name }}"
+    flat: true
+  loop:
+    - {src: "{{ os_report_dir }}/cve.json", name: cve.json}
+    - {src: "{{ os_report_dir }}/scanner.txt", name: scanner.txt}
+    - {src: "{{ trivy_cache_dir }}/db/metadata.json", name: db-metadata.json}
+- name: Install report policy checker
+  ansible.builtin.copy:
+    src: check_cve.py
+    dest: "{{ os_report_dir }}/check_cve.py"
+    mode: '0600'
+- name: Evaluate coverage, database freshness and CVE severity policy
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ os_report_dir }}/check_cve.py"
+      - "{{ os_report_dir }}/cve.json"
+      - "{{ trivy_cache_dir }}/db/metadata.json"
+      - "{{ os_trivy_family }}"
+      - "{{ ansible_facts['distribution_major_version'] }}"
+      - "{{ trivy_max_db_age_hours | string }}"
+      - "{{ trivy_block_severities | join(',') }}"
+  changed_when: false
+  register: os_cve_policy
+  failed_when: os_cve_policy.rc not in [0, 1]
+
+- name: Save the policy decision next to the scanner report
+  ansible.builtin.copy:
+    dest: "{{ os_artifact_dir }}/{{ inventory_hostname }}/policy.json"
+    content: "{{ os_cve_policy.stdout }}\n"
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Show the policy decision
+  ansible.builtin.debug:
+    msg: "{{ os_cve_policy.stdout | from_json }}"
+
+- name: Require a passed CVE policy before continuing
+  ansible.builtin.assert:
+    that: os_cve_policy.rc == 0
+    fail_msg: "CVE policy blocked this candidate. Review {{ os_artifact_dir }}/{{ inventory_hostname }}/policy.json."

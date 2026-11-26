@@ -1,0 +1,36 @@
+---
+- name: Verify the guest has an IPv4 address and matches inventory when specified
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['all_ipv4_addresses'] | length > 0
+      - >-
+        not os_preflight_expected_ipv4 or
+        os_preflight_expected_ipv4 in ansible_facts['all_ipv4_addresses']
+    fail_msg: "Guest IPv4 addresses differ from inventory for {{ inventory_hostname }}."
+
+- name: Read the ED25519 host key fingerprint over the established SSH connection
+  ansible.builtin.command:
+    argv: [ssh-keygen, -lf, /etc/ssh/ssh_host_ed25519_key.pub]
+  register: os_preflight_fingerprint
+  changed_when: false
+  check_mode: false
+
+- name: Check DNS for the configured service names
+  ansible.builtin.command:
+    argv: [getent, ahosts, "{{ item }}"]
+  loop: "{{ (os_preflight_dns_hosts + (os_ntp_servers | default([])) + (os_ntp_pools | default([]))) | unique }}"
+  changed_when: false
+  check_mode: false
+
+- name: Check or restore repositories on Rocky Linux
+  ansible.builtin.import_tasks: rocky.yml
+  when: ansible_facts['distribution'] == 'Rocky'
+
+- name: Show the guest preflight result
+  ansible.builtin.debug:
+    msg:
+      os: "{{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}"
+      hostname: "{{ ansible_facts['hostname'] }}"
+      ipv4: "{{ ansible_facts['all_ipv4_addresses'] }}"
+      ssh_host_fingerprint: "{{ os_preflight_fingerprint.stdout.split()[1] }}"
+      enabled_rocky_repos: "{{ os_rocky_enabled_repo_ids | default([]) }}"

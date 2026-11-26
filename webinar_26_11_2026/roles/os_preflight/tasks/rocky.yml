@@ -1,0 +1,32 @@
+---
+- name: Read enabled Rocky repository IDs
+  ansible.builtin.command: /usr/bin/dnf -q repolist --enabled
+  environment:
+    LC_ALL: C
+  register: os_rocky_repolist
+  changed_when: false
+  check_mode: false
+
+- name: Record enabled repositories from DNF
+  ansible.builtin.set_fact:
+    os_rocky_enabled_repo_ids: >-
+      {{ os_rocky_repolist.stdout_lines
+         | reject('match', '^repo id\s+repo name\s*$')
+         | reject('match', '^No repositories available\s*$')
+         | reject('match', '^\s*$')
+         | map('split') | map('first') | list }}
+
+- name: Restore missing Rocky repository configuration from an approved source
+  ansible.builtin.include_tasks: rocky-recovery.yml
+  when:
+    - os_rocky_required_repo_ids | difference(os_rocky_enabled_repo_ids) | length > 0
+    - os_rocky_repos_restore | bool
+
+- name: Require BaseOS and AppStream or their inventory equivalents
+  ansible.builtin.assert:
+    that:
+      - os_rocky_required_repo_ids | difference(os_rocky_enabled_repo_ids) | length == 0
+    fail_msg: >-
+      Required enabled DNF repositories are missing:
+      {{ os_rocky_required_repo_ids | difference(os_rocky_enabled_repo_ids) | join(', ') }}.
+      Use the approved repository profile for this guest.

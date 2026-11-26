@@ -1,0 +1,9 @@
+---
+- name: Join fresh test workers with an already installed kubeadm stack
+  hosts: image_test
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - k8s_join_worker

@@ -1,0 +1,63 @@
+---
+- name: Require explicit remediation settings on a disposable Rocky 9 image
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Rocky'
+      - ansible_facts['distribution_major_version'] == '9'
+      - os_kernel_prune_confirm | default(false) | bool
+      - os_retired_kernel_release | default('') is match('^[0-9][A-Za-z0-9_.-]+$')
+      - os_retired_kernel_release != ansible_facts['kernel']
+    fail_msg: Specify the exact retired kernel on a disposable Rocky 9 image. The running kernel cannot be removed.
+
+- name: Verify the package that supplies the running kernel still exists
+  ansible.builtin.command:
+    argv:
+      - rpm
+      - -q
+      - "kernel-core-{{ ansible_facts['kernel'] }}"
+  changed_when: false
+  check_mode: false
+
+- name: Verify the default kernel selected by the bootloader
+  ansible.builtin.command: grubby --default-kernel
+  register: os_kernel_default
+  changed_when: false
+  check_mode: false
+
+- name: Require the tested running kernel as the default boot entry
+  ansible.builtin.assert:
+    that:
+      - os_kernel_default.stdout | trim == '/boot/vmlinuz-' + ansible_facts['kernel']
+    fail_msg: Boot with the newer default kernel and verify connectivity before pruning the image.
+
+- name: Inventory installed RPM kernel components
+  ansible.builtin.command:
+    argv: [rpm, -qa, --qf, '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n']
+  register: os_kernel_rpm_inventory
+  changed_when: false
+  check_mode: false
+
+- name: Select only installed RPMs with the exact retired kernel release
+  ansible.builtin.set_fact:
+    os_kernel_rpms_to_remove: >-
+      {{ os_kernel_rpm_inventory.stdout_lines
+      | select('match', '^(kernel|kernel-core|kernel-modules|kernel-modules-core|kernel-modules-extra) ')
+      | select('search', ' ' ~ (os_retired_kernel_release | regex_escape) ~ '$')
+      | map('replace', ' ', '-') | list }}
+
+- name: Display the kernel components selected for removal
+  ansible.builtin.debug:
+    var: os_kernel_rpms_to_remove
+
+- name: Remove the selected retired RPMs without autoremove
+  ansible.builtin.dnf:
+    name: "{{ os_kernel_rpms_to_remove }}"
+    state: absent
+    autoremove: false
+  when: os_kernel_rpms_to_remove | length > 0
+
+- name: Verify the active kernel package is still installed
+  ansible.builtin.command:
+    argv: [rpm, -q, "kernel-core-{{ ansible_facts['kernel'] }}"]
+  changed_when: false
+  check_mode: false

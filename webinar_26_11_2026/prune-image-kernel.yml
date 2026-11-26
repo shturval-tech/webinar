@@ -1,0 +1,9 @@
+---
+- name: Remove an explicitly named retired kernel from the remediation image
+  hosts: image_remediation
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - os_profile
+    - os_kernel_prune

@@ -1,0 +1,3 @@
+---
+# Remove this retired kernel only on the PASS candidate after provisioning.
+os_auto_prune_kernel_release: 5.14.0-503.14.1.el9_5.x86_64
